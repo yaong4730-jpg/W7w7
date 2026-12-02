@@ -23,9 +23,8 @@ local Config = {
 
 local State = {
 	TpEnabled = false,
-	TpNearestMode = false, -- false: 輪流切換, true: 鎖定最近目標
+	TpNearestMode = false,
 	KickEnabled = false,
-	KickProjectiles = true,
 	VoidEnabled = false,
 	CurrentTarget = nil,
 	LastVoidCFrame = nil,
@@ -39,15 +38,23 @@ local Projectiles = {}
 local Connections = {}
 
 local function TrackConnection(conn)
-	table.insert(Connections, conn)
+	if conn then
+		table.insert(Connections, conn)
+	end
 	return conn
 end
 
+local function ClearTable(tbl)
+	for k in pairs(tbl) do
+		tbl[k] = nil
+	end
+end
+
 local function GetHRP(player)
-	local char = player and player.Character
-	if not char then
+	if not player or not player.Character then
 		return nil
 	end
+	local char = player.Character
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if hum and hum.Health <= 0 then
 		return nil
@@ -66,13 +73,11 @@ end
 local sg = Instance.new("ScreenGui")
 sg.Name = "w7w7_HVH"
 sg.ResetOnSpawn = false
-sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
--- CoreGui 失敗時自動退回 PlayerGui
-local uiParentSuccess = pcall(function()
+local okGui = pcall(function()
 	sg.Parent = CoreGui
 end)
-if not uiParentSuccess then
+if not okGui then
 	sg.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
 
@@ -87,13 +92,9 @@ MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Draggable = true
 
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+local Corner = Instance.new("UICorner", MainFrame)
+Corner.CornerRadius = UDim.new(0, 10)
 
-local Stroke = Instance.new("UIStroke", MainFrame)
-Stroke.Color = Color3.fromRGB(65, 65, 80)
-Stroke.Thickness = 1
-
--- 彩虹頂條
 local RainbowLine = Instance.new("Frame", MainFrame)
 RainbowLine.Size = UDim2.new(1, 0, 0, 3)
 RainbowLine.BorderSizePixel = 0
@@ -105,7 +106,6 @@ UIGradient.Color = ColorSequence.new({
 	ColorSequenceKeypoint.new(1, Color3.fromRGB(70, 140, 255)),
 })
 
--- 標題
 local Title = Instance.new("TextLabel", MainFrame)
 Title.Size = UDim2.new(1, -80, 0, 38)
 Title.Position = UDim2.new(0, 12, 0, 2)
@@ -116,7 +116,6 @@ Title.Font = Enum.Font.Code
 Title.TextSize = 18
 Title.BackgroundTransparency = 1
 
--- 最小化 / 關閉按鈕
 local MinBtn = Instance.new("TextButton", MainFrame)
 MinBtn.Size = UDim2.new(0, 24, 0, 24)
 MinBtn.Position = UDim2.new(1, -64, 0, 8)
@@ -143,9 +142,8 @@ ContentHolder.Size = UDim2.new(1, 0, 1, -42)
 ContentHolder.Position = UDim2.new(0, 0, 0, 42)
 ContentHolder.BackgroundTransparency = 1
 
--- [[ 按鈕工廠 ]]
 local function NewToggleRow(parent, labelText, yPos, width)
-	width = width or 190
+	width = width or 210
 	local Row = Instance.new("Frame", parent)
 	Row.Size = UDim2.new(0, width, 0, 34)
 	Row.Position = UDim2.new(0.5, -width / 2, 0, yPos)
@@ -173,7 +171,7 @@ end
 local function SetToggleVisual(btn, ind, enabled, baseText, activeLabel, inactiveLabel)
 	activeLabel = activeLabel or "ON"
 	inactiveLabel = inactiveLabel or "OFF"
-	btn.Text = string.format("%s : %s", baseText, enabled and activeLabel or inactiveLabel)
+	btn.Text = baseText .. " : " .. (enabled and activeLabel or inactiveLabel)
 	btn.BackgroundColor3 = enabled and Color3.fromRGB(45, 70, 55) or Color3.fromRGB(42, 42, 52)
 	ind.BackgroundColor3 = enabled and Color3.fromRGB(40, 255, 120) or Color3.fromRGB(180, 40, 40)
 end
@@ -185,7 +183,6 @@ local VoidBtn, VoidInd = NewToggleRow(ContentHolder, "VOID", 126, 210)
 
 SetToggleVisual(TPModeBtn, TPModeInd, State.TpNearestMode, "TP TARGET", "NEAREST", "CYCLE")
 
--- 狀態資訊列
 local StatusLabel = Instance.new("TextLabel", ContentHolder)
 StatusLabel.Size = UDim2.new(1, -20, 0, 24)
 StatusLabel.Position = UDim2.new(0, 10, 0, 168)
@@ -204,7 +201,6 @@ YText.Font = Enum.Font.GothamBlack
 YText.TextSize = 14
 YText.Text = "Y: 0"
 
--- [[ 清理與控制函式 ]]
 local function ToggleVoid(enable)
 	State.VoidEnabled = enable
 	SetToggleVisual(VoidBtn, VoidInd, State.VoidEnabled, "VOID")
@@ -231,16 +227,17 @@ local function CleanupAll()
 		ToggleVoid(false)
 	end
 	for _, conn in ipairs(Connections) do
-		conn:Disconnect()
+		pcall(function()
+			conn:Disconnect()
+		end)
 	end
-	table.clear(Connections)
-	table.clear(Projectiles)
+	ClearTable(Connections)
+	ClearTable(Projectiles)
 	if sg and sg.Parent then
 		sg:Destroy()
 	end
 end
 
--- [[ 按鈕事件 ]]
 local minimized = false
 MinBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
@@ -273,16 +270,14 @@ VoidBtn.MouseButton1Click:Connect(function()
 	ToggleVoid(not State.VoidEnabled)
 end)
 
-TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-	if input.KeyCode == Config.ToggleKey then
-		MainFrame.Visible = not MainFrame.Visible
-	end
-end))
+pcall(function()
+	TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if not gameProcessed and input.KeyCode == Config.ToggleKey then
+			MainFrame.Visible = not MainFrame.Visible
+		end
+	end))
+end)
 
--- [[ 目標搜尋函式 ]]
 local function GetNearestPlayer()
 	local myHRP = GetHRP(LocalPlayer)
 	if not myHRP then
@@ -308,7 +303,6 @@ local function GetNearestPlayer()
 	return closestPlayer
 end
 
--- [[ 彩虹動畫與主循環 ]]
 TrackConnection(RunService.RenderStepped:Connect(function()
 	if not State.Active then
 		return
@@ -323,7 +317,6 @@ TrackConnection(RunService.Heartbeat:Connect(function()
 
 	local myHRP = GetHRP(LocalPlayer)
 
-	-- KICK 邏輯
 	if State.KickEnabled then
 		pcall(function()
 			for _, plr in ipairs(Players:GetPlayers()) do
@@ -336,20 +329,17 @@ TrackConnection(RunService.Heartbeat:Connect(function()
 				end
 			end
 
-			if State.KickProjectiles then
-				for proj in pairs(Projectiles) do
-					if proj and proj.Parent and proj:IsA("BasePart") then
-						proj.CFrame = Config.TargetPos
-						SetVelocityZero(proj)
-					else
-						Projectiles[proj] = nil
-					end
+			for proj in pairs(Projectiles) do
+				if proj and proj.Parent and proj:IsA("BasePart") then
+					proj.CFrame = Config.TargetPos
+					SetVelocityZero(proj)
+				else
+					Projectiles[proj] = nil
 				end
 			end
 		end)
 	end
 
-	-- TP 邏輯
 	if State.TpEnabled and myHRP then
 		if State.TpNearestMode then
 			State.CurrentTarget = GetNearestPlayer()
@@ -362,16 +352,14 @@ TrackConnection(RunService.Heartbeat:Connect(function()
 		end
 	end
 
-	-- 狀態文字更新
 	local projCount = 0
 	for _ in pairs(Projectiles) do
-		projCount += 1
+		projCount = projCount + 1
 	end
 	local targetName = (State.TpEnabled and State.CurrentTarget) and State.CurrentTarget.Name or "None"
-	StatusLabel.Text = string.format("Target: %s | Proj: %d", targetName, projCount)
+	StatusLabel.Text = "Target: " .. targetName .. " | Proj: " .. tostring(projCount)
 end))
 
--- [[ 輪流切換 TP 目標 ]]
 task.spawn(function()
 	while State.Active do
 		if State.TpEnabled and not State.TpNearestMode then
@@ -396,30 +384,26 @@ task.spawn(function()
 	end
 end)
 
--- [[ 子彈追蹤 ]]
 TrackConnection(workspace.DescendantAdded:Connect(function(obj)
 	if not State.Active then
 		return
 	end
 	if obj:IsA("BasePart") then
-		task.defer(function()
-			if not obj or not obj.Parent then
-				return
-			end
+		task.wait(0.1)
+		if obj and obj.Parent then
 			if obj.Name == "CoreProjectile" or obj.AssemblyLinearVelocity.Magnitude > Config.ProjectileSpeedThreshold then
 				Projectiles[obj] = true
 			end
-		end)
+		end
 	end
 end))
 
--- [[ Void 與 Y 軸顯示循環 ]]
 task.spawn(function()
 	while State.Active do
 		if State.VoidEnabled then
-			State.FakeY += math.random(1000, 3000)
-			State.DisplayY += (State.FakeY - State.DisplayY) * 0.1
-			YText.Text = "Y: " .. math.floor(State.DisplayY)
+			State.FakeY = State.FakeY + math.random(1000, 3000)
+			State.DisplayY = State.DisplayY + (State.FakeY - State.DisplayY) * 0.1
+			YText.Text = "Y: " .. tostring(math.floor(State.DisplayY))
 
 			pcall(function()
 				local myHRP = GetHRP(LocalPlayer)
@@ -440,7 +424,7 @@ task.spawn(function()
 			pcall(function()
 				local myHRP = GetHRP(LocalPlayer)
 				if myHRP then
-					YText.Text = "Y: " .. math.floor(myHRP.Position.Y)
+					YText.Text = "Y: " .. tostring(math.floor(myHRP.Position.Y))
 				end
 			end)
 		end
